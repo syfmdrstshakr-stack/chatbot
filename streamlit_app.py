@@ -1,56 +1,114 @@
-import streamlit as st
-from openai import OpenAI
+# -*- coding: utf-8 -*-
+"""
+Spectroscopic Discrimination of Structurally Similar Pharmaceutical Compounds
+Streamlit application: UV-Visible and FTIR comparison
+"""
 
-# Show title and description.
-st.title("💬 Chatbot")
-st.write(
-    "This is a simple chatbot that uses OpenAI's GPT-3.5 model to generate responses. "
-    "To use this app, you need to provide an OpenAI API key, which you can get [here](https://platform.openai.com/account/api-keys). "
-    "You can also learn how to build this app step by step by [following our tutorial](https://docs.streamlit.io/develop/tutorials/llms/build-conversational-apps)."
+import io
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import streamlit as st
+
+st.set_page_config(
+    page_title="Pharmaceutical Spectroscopy",
+    page_icon="🧪",
+    layout="wide"
 )
 
-# Ask user for their OpenAI API key via `st.text_input`.
-# Alternatively, you can store the API key in `./.streamlit/secrets.toml` and access it
-# via `st.secrets`, see https://docs.streamlit.io/develop/concepts/connections/secrets-management
-openai_api_key = st.text_input("OpenAI API Key", type="password")
-if not openai_api_key:
-    st.info("Please add your OpenAI API key to continue.", icon="🗝️")
-else:
-
-    # Create an OpenAI client.
-    client = OpenAI(api_key=openai_api_key)
-
-    # Create a session state variable to store the chat messages. This ensures that the
-    # messages persist across reruns.
-    if "messages" not in st.session_state:
-        st.session_state.messages = []
-
-    # Display the existing chat messages via `st.chat_message`.
-    for message in st.session_state.messages:
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
-
-    # Create a chat input field to allow the user to enter a message. This will display
-    # automatically at the bottom of the page.
-    if prompt := st.chat_input("What is up?"):
-
-        # Store and display the current prompt.
-        st.session_state.messages.append({"role": "user", "content": prompt})
-        with st.chat_message("user"):
-            st.markdown(prompt)
-
-        # Generate a response using the OpenAI API.
-        stream = client.chat.completions.create(
-            model="gpt-3.5-turbo",
-            messages=[
-                {"role": m["role"], "content": m["content"]}
-                for m in st.session_state.messages
-            ],
-            stream=True,
-        )
-
-        # Stream the response to the chat using `st.write_stream`, then store it in 
-        # session state.
-        with st.chat_message("assistant"):
-            response = st.write_stream(stream)
-        st.session_state.messages.append({"role": "assistant", "content": response})
+COMPOUNDS = {
+    "Duloxetine": {
+        "arabic": "دولوكسيتين",
+        "formula": "C18H19NOS",
+        "mw": 297.42,
+        "elements": "C, H, N, O, S",
+        "groups": [
+            "حلقة نفثالين عطرية (Naphthalene)",
+            "حلقة ثايوفين تحتوي على الكبريت (Thiophene)",
+            "مجموعة أمين ثانوي (Secondary amine)",
+            "رابطة إيثر (Ether)"
+        ],
+        "notes": (
+            "في المستحضر الظاهر pms-Duloxetine تكون المادة الفعالة عادةً "
+            "Duloxetine hydrochloride. الصيغة والكتلة أعلاه تخصان قاعدة "
+            "Duloxetine الحرة؛ أما ملح الهيدروكلوريد فصيغته C18H20ClNOS "
+            "وكتلته المولية نحو 333.88 g/mol. يجب تحديد صورة المادة القياسية "
+            "المستخدمة قبل تحضير المحاليل والحسابات."
+        ),
+        "ftir": [
+            ("3100–3000", "امتدادات C–H العطرية"),
+            ("2960–2800", "امتدادات C–H الأليفاتية"),
+            ("1600–1450", "اهتزازات C=C في الحلقات العطرية"),
+            ("1300–1000", "اهتزازات C–N و C–O بحسب البيئة الكيميائية"),
+            ("850–700", "انحناءات C–H خارج المستوى في الحلقات العطرية")
+        ]
+    },
+    "Imipramine": {
+        "arabic": "إيميبرامين",
+        "formula": "C19H24N2",
+        "mw": 280.41,
+        "elements": "C, H, N",
+        "groups": [
+            "نظام حلقات ثلاثية عطرية من نوع Dibenzazepine",
+            "سلسلة جانبية أليفاتية",
+            "مجموعة أمين ثالثي (Tertiary amine)"
+        ],
+        "notes": (
+            "قد تكون المادة القياسية أو المستحضر على هيئة Imipramine "
+            "hydrochloride؛ الصيغة والكتلة هنا تخصان القاعدة الحرة. "
+            "ملح الهيدروكلوريد صيغته C19H25ClN2 وكتلته المولية نحو 316.87 g/mol."
+        ),
+        "ftir": [
+            ("3100–3000", "امتدادات C–H العطرية"),
+            ("2960–2800", "امتدادات C–H الأليفاتية"),
+            ("1600–1450", "اهتزازات C=C في الحلقات العطرية"),
+            ("1350–1000", "اهتزازات مرتبطة بـ C–N"),
+            ("900–700", "انحناءات C–H العطرية خارج المستوى")
+        ]
+    },
+    "Acetylsalicylic acid (Aspirin)": {
+        "arabic": "حمض أسيتيل الساليسيليك (الأسبرين)",
+        "formula": "C9H8O4",
+        "mw": 180.16,
+        "elements": "C, H, O",
+        "groups": [
+            "مجموعة حمض كربوكسيلي (Carboxylic acid)",
+            "مجموعة إستر (Ester)",
+            "حلقة بنزين عطرية"
+        ],
+        "notes": (
+            "الأسبرين يحتوي على مجموعتي كربونيل مختلفتين كيميائياً: "
+            "كربونيل الحمض الكربوكسيلي وكربونيل الإستر. قد تتأثر الأطياف "
+            "بالتحلل المائي والرطوبة وظروف التحضير."
+        ),
+        "ftir": [
+            ("3300–2500", "امتداد O–H عريض لحمض كربوكسيلي"),
+            ("1760–1735", "امتداد C=O للإستر"),
+            ("1715–1680", "امتداد C=O للحمض الكربوكسيلي"),
+            ("1600–1450", "اهتزازات C=C عطرية"),
+            ("1300–1000", "اهتزازات C–O")
+        ]
+    },
+    "Paracetamol": {
+        "arabic": "باراسيتامول",
+        "formula": "C8H9NO2",
+        "mw": 151.16,
+        "elements": "C, H, N, O",
+        "groups": [
+            "مجموعة فينولية (Phenolic O–H)",
+            "مجموعة أميد (Amide)",
+            "حلقة بنزين عطرية"
+        ],
+        "notes": (
+            "يحتوي الباراسيتامول على مجموعة هيدروكسيل فينولية ومجموعة "
+            "أميد؛ وقد تظهر مساهمة الروابط الهيدروجينية في اتساع بعض الحزم."
+        ),
+        "ftir": [
+            ("3600–3200", "امتداد O–H الفينولي و N–H الأميدي"),
+            ("1680–1630", "امتداد C=O للأميد"),
+            ("1610–1500", "اهتزازات الحلقة العطرية واهتزازات الأميد"),
+            ("1320–1200", "اهتزازات C–N و C–O"),
+            ("850–800", "انحناء C–H خارج المستوى")
+        ]
+    }
+}
